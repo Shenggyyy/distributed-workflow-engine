@@ -11,6 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from workflow_engine.domain.completion import CompletionOutcome, CompletionResult
 from workflow_engine.domain.payloads import Payload
 from workflow_engine.domain.workflow import Identifier, TaskType
+from workflow_engine.orders import (
+    aggregate_sales,
+    build_report,
+    normalize_orders,
+    quality_report,
+)
 
 
 class HandlerContext(BaseModel):
@@ -127,5 +133,9 @@ def builtin_registry() -> HandlerRegistry:
             HandlerRegistration("demo.echo", echo),
             HandlerRegistration("demo.fail", fail),
             HandlerRegistration("data.echo", echo_input),
+            HandlerRegistration("orders.normalize_orders", normalize_orders),
+            HandlerRegistration("orders.aggregate_sales", aggregate_sales),
+            HandlerRegistration("orders.quality_report", quality_report),
+            HandlerRegistration("orders.build_report", build_report),
         ]
     )

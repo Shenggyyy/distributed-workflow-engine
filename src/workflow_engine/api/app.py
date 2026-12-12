@@ -14,6 +14,7 @@ from workflow_engine.api.completions import router as completion_router
 from workflow_engine.api.errors import install_error_handlers
 from workflow_engine.api.health import router as health_router
 from workflow_engine.api.leases import router as lease_router
+from workflow_engine.api.orders import router as orders_router
 from workflow_engine.api.runs import router as run_router
 from workflow_engine.api.workers import router as worker_router
 from workflow_engine.api.workflows import router as workflow_router
@@ -71,6 +72,7 @@ def create_app(settings: Settings, *, engine: Engine | None = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(workflow_router)
     app.include_router(run_router)
+    app.include_router(orders_router)
     app.include_router(worker_router)
     app.include_router(claim_router)
     app.include_router(lease_router)

@@ -1,0 +1,62 @@
+{
+  "schema_version": 2,
+  "name": "csv_order_report",
+  "tasks": [
+    {
+      "task_id": "normalize_orders",
+      "task_type": "orders.normalize_orders",
+      "execution": {
+        "max_attempts": 2,
+        "initial_backoff_ms": 250,
+        "max_backoff_ms": 1000
+      }
+    },
+    {
+      "task_id": "aggregate_sales",
+      "task_type": "orders.aggregate_sales",
+      "depends_on": [
+        "normalize_orders"
+      ],
+      "result_from": [
+        "normalize_orders"
+      ],
+      "execution": {
+        "max_attempts": 2,
+        "initial_backoff_ms": 250,
+        "max_backoff_ms": 1000
+      }
+    },
+    {
+      "task_id": "quality_report",
+      "task_type": "orders.quality_report",
+      "depends_on": [
+        "normalize_orders"
+      ],
+      "result_from": [
+        "normalize_orders"
+      ],
+      "execution": {
+        "max_attempts": 2,
+        "initial_backoff_ms": 250,
+        "max_backoff_ms": 1000
+      }
+    },
+    {
+      "task_id": "build_report",
+      "task_type": "orders.build_report",
+      "depends_on": [
+        "aggregate_sales",
+        "quality_report"
+      ],
+      "result_from": [
+        "aggregate_sales",
+        "quality_report"
+      ],
+      "execution": {
+        "max_attempts": 2,
+        "initial_backoff_ms": 250,
+        "max_backoff_ms": 1000
+      }
+    }
+  ]
+}
