@@ -196,6 +196,7 @@ class _Slot:
                             claim.definition.task_type,
                             HandlerContext(
                                 run_id=claim.task.run_id,
+                                run_input=claim.run_input,
                                 workflow_version_id=claim.workflow_version_id,
                                 task_id=claim.task.id,
                                 task_key=claim.task.task_key,

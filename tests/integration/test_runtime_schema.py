@@ -321,6 +321,7 @@ def test_identity_fields_cannot_be_changed(
     }
     if kind == "workflow_runs":
         changes["workflow_version_id"] = uuid4()
+        changes["input_json"] = '{"changed":true}'
     elif kind == "task_runs":
         changes.update(run_id=uuid4(), task_key="changed")
     else:

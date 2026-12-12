@@ -12,7 +12,7 @@ from alembic import command
 from sqlalchemy import Connection, Engine, event, func, inspect, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from tests.integration.migration_helpers import migration_config
+from tests.integration.migration_helpers import legacy_rows, migration_config
 from workflow_engine.domain.lease import AttemptLease
 from workflow_engine.domain.workflow import TaskDefinition, WorkflowDefinition
 from workflow_engine.repositories.runs import RunRepository
@@ -457,10 +457,7 @@ def test_populated_round_trip_preserves_legacy_attempts_and_all_older_rows(
         command.upgrade(migration_config(connection, migration_schema), "0005")
         ids = parents(connection)
         before = {
-            table.name: connection.execute(
-                select(table).order_by(*table.primary_key.columns)
-            ).all()
-            for table in tables
+            table.name: connection.execute(legacy_rows(table)).all() for table in tables
         }
     with transaction(engine, migration_schema) as connection:
         config = migration_config(connection, migration_schema)
@@ -473,12 +470,7 @@ def test_populated_round_trip_preserves_legacy_attempts_and_all_older_rows(
             == 0
         )
         for table in tables:
-            assert (
-                connection.execute(
-                    select(table).order_by(*table.primary_key.columns)
-                ).all()
-                == before[table.name]
-            )
+            assert connection.execute(legacy_rows(table)).all() == before[table.name]
         connection.execute(attempt_leases.insert().values(**values(ids)))
     with transaction(engine, migration_schema) as connection:
         config = migration_config(connection, migration_schema)
@@ -497,12 +489,7 @@ def test_populated_round_trip_preserves_legacy_attempts_and_all_older_rows(
                 is None
             )
         for table in tables:
-            assert (
-                connection.execute(
-                    select(table).order_by(*table.primary_key.columns)
-                ).all()
-                == before[table.name]
-            )
+            assert connection.execute(legacy_rows(table)).all() == before[table.name]
         command.upgrade(config, "head")
         command.check(config)
         assert (

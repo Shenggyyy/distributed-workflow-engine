@@ -126,7 +126,11 @@ class ClaimRepository:
             raise TypeError("Run and Worker session IDs must be UUID instances.")
         row = (
             self._connection.execute(
-                select(workflow_runs)
+                select(
+                    workflow_runs.c.id,
+                    workflow_runs.c.workflow_version_id,
+                    workflow_runs.c.status,
+                )
                 .where(workflow_runs.c.id == run_id)
                 .with_for_update()
             )

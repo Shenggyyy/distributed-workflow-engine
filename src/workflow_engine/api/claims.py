@@ -12,6 +12,7 @@ from workflow_engine.api.errors import APIError, ErrorResponse
 from workflow_engine.api.workers import reject_idempotency_key
 from workflow_engine.config import Settings
 from workflow_engine.domain.lease import AttemptLease, LeaseClockRegressionError
+from workflow_engine.domain.payloads import Payload
 from workflow_engine.domain.runtime import TaskAttempt, TaskRun
 from workflow_engine.domain.workflow import TaskDefinition
 from workflow_engine.repositories.claim_requests import (
@@ -24,7 +25,7 @@ from workflow_engine.repositories.claims import (
     ClaimRunInactiveError,
     ClaimRunNotFoundError,
 )
-from workflow_engine.repositories.runs import StoredRuntimeError
+from workflow_engine.repositories.runs import RunRepository, StoredRuntimeError
 from workflow_engine.repositories.workers import (
     WorkerClockRegressionError,
     WorkerSessionExpiredError,
@@ -69,6 +70,9 @@ class TaskClaimResponse(BaseModel):
     attempt: TaskAttempt
     lease: AttemptLease = Field(repr=False)
     definition: TaskDefinition = Field(repr=False)
+    run_input: Payload = Field(
+        default_factory=dict, repr=False, exclude_if=lambda v: not v
+    )
 
 
 class ClaimTaskResponse(BaseModel):
@@ -125,7 +129,14 @@ def claim_task(
                     request_id=body.request_id,
                     claim=None
                     if value is None
-                    else TaskClaimResponse.model_validate(value),
+                    else TaskClaimResponse(
+                        workflow_version_id=value.workflow_version_id,
+                        task=value.task,
+                        attempt=value.attempt,
+                        lease=value.lease,
+                        definition=value.definition,
+                        run_input=RunRepository(connection).get_input(body.run_id),
+                    ),
                 )
             except ValidationError:
                 raise StoredRuntimeError(

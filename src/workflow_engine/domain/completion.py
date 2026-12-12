@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from workflow_engine.domain.lease import AttemptLease, LeaseOwnershipError
+from workflow_engine.domain.payloads import Payload, canonical_json
 from workflow_engine.domain.runtime import AttemptEvent, TaskAttempt
 from workflow_engine.domain.workflow import Identifier
 
@@ -41,6 +42,9 @@ class _CompletionModel(BaseModel):
 class CompletionResult(_CompletionModel):
     """Worker-reported outcome; no engine timeout/loss or retry decision."""
 
+    output: Payload | None = Field(
+        default=None, repr=False, exclude_if=lambda v: v is None
+    )
     outcome: CompletionOutcome
     error_code: Identifier | None = Field(default=None, repr=False)
 
@@ -48,7 +52,12 @@ class CompletionResult(_CompletionModel):
     def validate_error_code(self) -> Self:
         if (self.outcome is CompletionOutcome.FAILED) != (self.error_code is not None):
             raise ValueError("Only failed completion requires an error code.")
+        if self.outcome is CompletionOutcome.FAILED and self.output is not None:
+            raise ValueError("A failed attempt cannot publish output.")
         return self
+
+    def same_result(self, other: "CompletionResult") -> bool:
+        return canonical_json(self.model_dump()) == canonical_json(other.model_dump())
 
     def attempt_event(self) -> AttemptEvent:
         current = CompletionResult.model_validate(self)
@@ -104,7 +113,7 @@ class CompletionReceipt(_CompletionModel):
             expected.lease_token,
         ):
             raise LeaseOwnershipError("Completion ownership does not match.")
-        if proposed.result != expected.result:
+        if not proposed.result.same_result(expected.result):
             raise CompletionConflictError("Attempt completion result conflicts.")
         return current
 

@@ -12,6 +12,7 @@ from workflow_engine.api.dependencies import get_engine
 from workflow_engine.api.errors import APIError, ErrorResponse
 from workflow_engine.domain.dag import MAX_TASKS
 from workflow_engine.domain.idempotency import validate_idempotency_key
+from workflow_engine.domain.payloads import Payload
 from workflow_engine.domain.runtime import RunStatus, TaskStatus
 from workflow_engine.domain.workflow import Identifier
 from workflow_engine.repositories.discovery import RunDiscoveryRepository
@@ -64,6 +65,7 @@ Key = Annotated[str, Depends(get_idempotency_key)]
 class CreateRunRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     workflow_version_id: UUID
+    input: Payload = Field(default_factory=dict, repr=False)
 
 
 class RunCreationResponse(BaseModel):
@@ -159,7 +161,7 @@ def create_run(
     try:
         with engine.begin() as connection:
             receipt = RunRepository(connection).create_idempotent(
-                body.workflow_version_id, idempotency_key=key
+                body.workflow_version_id, idempotency_key=key, run_input=body.input
             )
             result = RunCreationResponse.model_validate(receipt)
     except WorkflowVersionNotFoundError:
@@ -170,7 +172,7 @@ def create_run(
         raise APIError(
             409,
             "idempotency_conflict",
-            "Idempotency key is already bound to another workflow version.",
+            "Idempotency key is already bound to another workflow version or input.",
         ) from None
     response.headers["Location"] = f"/runs/{result.run_id}"
     return result

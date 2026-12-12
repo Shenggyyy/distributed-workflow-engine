@@ -7,6 +7,7 @@ import time
 from multiprocessing.connection import Connection
 
 from workflow_engine.domain.completion import CompletionResult
+from workflow_engine.domain.payloads import MAX_PAYLOAD_BYTES, canonical_json
 from workflow_engine.worker.handlers import (
     HandlerContext,
     HandlerRegistration,
@@ -31,7 +32,7 @@ def _execute(
             with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
                 try:
                     result = HandlerRegistry(entries).execute(task_type, context)
-                    output.send_bytes(result.model_dump_json().encode())
+                    output.send_bytes(canonical_json(result.model_dump()).encode())
                 except BaseException:
                     # Parent detects exit/EOF. Never turn process loss into a
                     # fabricated FAILED receipt or emit private exception text.
@@ -87,7 +88,7 @@ class ProcessExecution:
         try:
             if self._receiver.poll():
                 self._result = CompletionResult.model_validate_json(
-                    self._receiver.recv_bytes(maxlength=4096)
+                    self._receiver.recv_bytes(maxlength=MAX_PAYLOAD_BYTES + 256)
                 )
                 return self._result
             if not self._process.is_alive():
@@ -95,7 +96,7 @@ class ProcessExecution:
                 # may have happened after the first poll.
                 if self._receiver.poll():
                     self._result = CompletionResult.model_validate_json(
-                        self._receiver.recv_bytes(maxlength=4096)
+                        self._receiver.recv_bytes(maxlength=MAX_PAYLOAD_BYTES + 256)
                     )
                     return self._result
                 self._lost = True

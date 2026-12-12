@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from workflow_engine.domain.dag import MAX_TASKS
 from workflow_engine.domain.idempotency import validate_idempotency_key
+from workflow_engine.domain.payloads import Payload, canonical_json, payload_adapter
 from workflow_engine.domain.runtime import (
     RunEvent,
     RunStatus,
@@ -126,7 +127,11 @@ class RunRepository:
         return self._initialize(self._get_version(workflow_version_id), uuid4())
 
     def create_idempotent(
-        self, workflow_version_id: UUID, *, idempotency_key: str
+        self,
+        workflow_version_id: UUID,
+        *,
+        idempotency_key: str,
+        run_input: Payload | None = None,
     ) -> RunCreationReceipt:
         """Reserve a key and create, or replay its immutable receipt.
 
@@ -137,6 +142,11 @@ class RunRepository:
         key = validate_idempotency_key(idempotency_key)
         if not isinstance(workflow_version_id, UUID):
             raise TypeError("workflow_version_id must be a UUID.")
+        input_json = canonical_json(
+            payload_adapter.validate_python(
+                {} if run_input is None else run_input, strict=True
+            )
+        )
         candidate_id = uuid4()
         reserved = self._connection.execute(
             insert(run_creation_requests)
@@ -153,7 +163,9 @@ class RunRepository:
         if reserved is not None:
             # The deferred FK permits reservation first. Initialization failure
             # must leave the outer transaction; binding and run roll back together.
-            self._initialize(self._get_version(workflow_version_id), candidate_id)
+            self._initialize(
+                self._get_version(workflow_version_id), candidate_id, input_json
+            )
             return RunCreationReceipt(candidate_id, workflow_version_id)
 
         # READ COMMITTED needs a new statement snapshot after a competing INSERT.
@@ -162,13 +174,26 @@ class RunRepository:
             select(
                 run_creation_requests.c.run_id,
                 run_creation_requests.c.workflow_version_id,
-            ).where(run_creation_requests.c.idempotency_key == key)
+                workflow_runs.c.input_json,
+            )
+            .join(workflow_runs, workflow_runs.c.id == run_creation_requests.c.run_id)
+            .where(run_creation_requests.c.idempotency_key == key)
         ).one()
-        if binding.workflow_version_id != workflow_version_id:
+        if (
+            binding.workflow_version_id != workflow_version_id
+            or binding.input_json != input_json
+        ):
             raise IdempotencyConflictError(
-                "Idempotency key is already bound to another workflow version."
+                "Idempotency key is already bound to another workflow version or input."
             )
         return RunCreationReceipt(binding.run_id, binding.workflow_version_id)
+
+    def get_input(self, run_id: UUID) -> Payload:
+        self._require_read_id(run_id)
+        raw = self._connection.execute(
+            select(workflow_runs.c.input_json).where(workflow_runs.c.id == run_id)
+        ).scalar_one()
+        return payload_adapter.validate_json(raw)
 
     def get_run(self, run_id: UUID) -> StoredRun | None:
         """Read persisted run metadata in one statement; None means absent."""
@@ -237,7 +262,9 @@ class RunRepository:
             raise WorkflowVersionNotFoundError("Workflow version was not found.")
         return version
 
-    def _initialize(self, version: StoredWorkflowVersion, run_id: UUID) -> CreatedRun:
+    def _initialize(
+        self, version: StoredWorkflowVersion, run_id: UUID, input_json: str = "{}"
+    ) -> CreatedRun:
         """Initialize a fresh internal UUID using the shared unkeyed/keyed path."""
         graph = version.definition.dag()
         roots = frozenset(graph.roots)
@@ -261,6 +288,7 @@ class RunRepository:
                 id=pending_run.id,
                 workflow_version_id=version.id,
                 status=pending_run.status.value,
+                **({"input_json": input_json} if input_json != "{}" else {}),
             )
         )
         self._connection.execute(

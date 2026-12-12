@@ -11,6 +11,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 
 from workflow_engine.domain.completion import AttemptCompletion, CompletionResult
 from workflow_engine.domain.lease import AttemptLease
+from workflow_engine.domain.payloads import Payload
 from workflow_engine.domain.runtime import (
     AttemptStatus,
     TaskAttempt,
@@ -117,6 +118,7 @@ class WorkerObservation(WireModel):
 
 
 class ClaimedTask(WireModel):
+    run_input: Payload = Field(default_factory=dict, repr=False)
     workflow_version_id: UUID
     task: TaskRun
     attempt: TaskAttempt
@@ -302,7 +304,7 @@ class WorkerTransport:
         if (
             value.attempt.id != report.attempt_id
             or value.worker_session_id != report.worker_session_id
-            or value.result != report.result
+            or not value.result.same_result(report.result)
             or value.attempt.status.value != report.result.outcome.value
         ):
             raise ProtocolError("Worker API returned a different completion.")

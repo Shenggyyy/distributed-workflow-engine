@@ -12,6 +12,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    Text,
     UniqueConstraint,
     Uuid,
     func,
@@ -65,6 +66,12 @@ workflow_versions = Table(
 workflow_runs = Table(
     "workflow_runs",
     metadata,
+    Column("input_json", Text, nullable=False, server_default=text("'{}'")),
+    CheckConstraint(
+        "octet_length(input_json) <= 65536 "
+        "AND json_typeof(input_json::json) = 'object'",
+        name="input_object",
+    ),
     Column("id", Uuid, primary_key=True),
     Column(
         "workflow_version_id",
@@ -314,6 +321,13 @@ Index("ix_claim_requests_run_id", claim_requests.c.run_id)
 attempt_completions = Table(
     "attempt_completions",
     metadata,
+    Column("output_json", Text),
+    CheckConstraint(
+        "output_json IS NULL OR (outcome = 'SUCCEEDED' "
+        "AND octet_length(output_json) <= 65536 "
+        "AND json_typeof(output_json::json) = 'object')",
+        name="output_object",
+    ),
     Column("attempt_id", Uuid, primary_key=True),
     Column("worker_session_id", Uuid, nullable=False),
     Column("lease_token", Uuid, nullable=False),

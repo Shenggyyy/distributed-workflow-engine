@@ -96,9 +96,7 @@ def complete_attempt(
         attempt_id=attempt_id,
         worker_session_id=session_id,
         lease_token=body.lease_token,
-        result=CompletionResult(
-            outcome=body.result.outcome, error_code=body.result.error_code
-        ),
+        result=CompletionResult.model_validate(body.result.model_dump()),
     )
     try:
         with engine.begin() as connection:

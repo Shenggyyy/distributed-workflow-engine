@@ -70,6 +70,27 @@ def assert_counts(engine: Engine, count: int) -> None:
             )
 
 
+def test_input_participates_in_submission_identity(
+    client: TestClient, versions: tuple[str, str]
+) -> None:
+    headers = {"Idempotency-Key": "with-input"}
+    body = {"workflow_version_id": versions[0], "input": {"x": True, "y": 0}}
+    original = client.post("/runs", json=body, headers=headers)
+    assert original.status_code == 201
+    assert (
+        client.post(
+            "/runs", json={**body, "input": {"y": 0, "x": True}}, headers=headers
+        ).json()
+        == original.json()
+    )
+    assert (
+        client.post(
+            "/runs", json={**body, "input": {"y": 0, "x": 1}}, headers=headers
+        ).status_code
+        == 409
+    )
+
+
 def test_committed_creation_replay_and_queries(
     client: TestClient, http_engine: Engine, versions: tuple[str, str]
 ) -> None:

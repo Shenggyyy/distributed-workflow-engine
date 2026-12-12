@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from workflow_engine.domain.completion import CompletionOutcome, CompletionResult
+from workflow_engine.domain.payloads import Payload
 from workflow_engine.domain.workflow import Identifier, TaskType
 
 
@@ -23,6 +24,7 @@ class HandlerContext(BaseModel):
         hide_input_in_errors=True,
     )
 
+    run_input: Payload = Field(default_factory=dict, repr=False)
     run_id: UUID
     workflow_version_id: UUID
     task_id: UUID
@@ -108,7 +110,17 @@ def fail(context: HandlerContext) -> CompletionResult:
     return _failure("demo_failure")
 
 
+def echo_input(context: HandlerContext) -> CompletionResult:
+    return CompletionResult(
+        outcome=CompletionOutcome.SUCCEEDED, output=context.run_input
+    )
+
+
 def builtin_registry() -> HandlerRegistry:
     return HandlerRegistry(
-        [HandlerRegistration("demo.echo", echo), HandlerRegistration("demo.fail", fail)]
+        [
+            HandlerRegistration("demo.echo", echo),
+            HandlerRegistration("demo.fail", fail),
+            HandlerRegistration("data.echo", echo_input),
+        ]
     )

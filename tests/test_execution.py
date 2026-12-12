@@ -51,6 +51,13 @@ def test_spawned_outcomes(context: HandlerContext, task_type: str) -> None:
     execution.close()
 
 
+def test_maximum_input_echo_survives_child_ipc(context: HandlerContext) -> None:
+    payload = {"x": "a" * (65_536 - 8)}
+    current = context.model_copy(update={"run_input": payload})
+    with ProcessExecution(builtin_registry(), "data.echo", current) as execution:
+        assert wait_result(execution).output == payload
+
+
 def test_child_exit_is_not_business_result(context: HandlerContext) -> None:
     with ProcessExecution(
         HandlerRegistry([HandlerRegistration("exit", exits)]), "exit", context

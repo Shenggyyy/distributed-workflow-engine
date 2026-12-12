@@ -12,7 +12,7 @@ from alembic import command
 from sqlalchemy import Connection, Engine, event, func, inspect, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from tests.integration.migration_helpers import migration_config
+from tests.integration.migration_helpers import legacy_rows, migration_config
 from workflow_engine.domain.workflow import TaskDefinition, WorkflowDefinition
 from workflow_engine.repositories.claim_requests import ClaimRequestRepository
 from workflow_engine.repositories.runs import RunRepository
@@ -74,6 +74,7 @@ def seed(connection: Connection) -> dict[str, object]:
         "lease_token": lease.lease_token,
         "outcome": "SUCCEEDED",
         "error_code": None,
+        "output_json": None,
         "accepted_at": lease.last_renewed_at,
     }
 
@@ -114,7 +115,10 @@ def test_schema_matches_metadata(engine: Engine, completion_schema: str) -> None
         inspector = inspect(connection)
         columns = inspector.get_columns("attempt_completions", schema=completion_schema)
         assert all(c["default"] is None for c in columns)
-        assert {c["name"] for c in columns if c["nullable"]} == {"error_code"}
+        assert {c["name"] for c in columns if c["nullable"]} == {
+            "error_code",
+            "output_json",
+        }
         assert inspector.get_pk_constraint(
             "attempt_completions", schema=completion_schema
         )["constrained_columns"] == ["attempt_id"]
@@ -410,10 +414,7 @@ def test_populated_upgrade_downgrade_preserves_prior_history(
                 id=uuid4(), task_id=task_id, attempt_number=2, status="LOST"
             )
         )
-        before = {
-            t.name: connection.execute(select(t).order_by(*t.primary_key.columns)).all()
-            for t in tables
-        }
+        before = {t.name: connection.execute(legacy_rows(t)).all() for t in tables}
     with transaction(engine, migration_schema) as connection:
         config = migration_config(connection, migration_schema)
         command.upgrade(config, "head")
@@ -425,12 +426,7 @@ def test_populated_upgrade_downgrade_preserves_prior_history(
             == 0
         )
         for table in tables:
-            assert (
-                connection.execute(
-                    select(table).order_by(*table.primary_key.columns)
-                ).all()
-                == before[table.name]
-            )
+            assert connection.execute(legacy_rows(table)).all() == before[table.name]
         connection.execute(attempt_completions.insert().values(**failed))
     with transaction(engine, migration_schema) as connection:
         config = migration_config(connection, migration_schema)
@@ -455,12 +451,7 @@ def test_populated_upgrade_downgrade_preserves_prior_history(
                 )
             }
         for table in tables:
-            assert (
-                connection.execute(
-                    select(table).order_by(*table.primary_key.columns)
-                ).all()
-                == before[table.name]
-            )
+            assert connection.execute(legacy_rows(table)).all() == before[table.name]
         command.upgrade(config, "head")
         command.check(config)
         assert (
@@ -470,9 +461,4 @@ def test_populated_upgrade_downgrade_preserves_prior_history(
             == 0
         )
         for table in tables:
-            assert (
-                connection.execute(
-                    select(table).order_by(*table.primary_key.columns)
-                ).all()
-                == before[table.name]
-            )
+            assert connection.execute(legacy_rows(table)).all() == before[table.name]

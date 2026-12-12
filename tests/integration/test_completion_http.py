@@ -113,6 +113,23 @@ def test_wrong_owner(
     assert str(lease.lease_token) not in response.text
 
 
+def test_output_is_retained_and_replayed_by_content(
+    client: TestClient, lease: AttemptLease
+) -> None:
+    def body(value: object) -> dict[str, object]:
+        return {
+            **payload(lease),
+            "result": {"outcome": "SUCCEEDED", "output": {"x": value}},
+        }
+
+    original = client.post(path(lease), json=body(True))
+    assert original.status_code == 200 and original.json()["result"]["output"] == {
+        "x": True
+    }
+    assert client.post(path(lease), json=body(True)).json() == original.json()
+    assert client.post(path(lease), json=body(1)).status_code == 409
+
+
 def test_conflicting_completion(client: TestClient, lease: AttemptLease) -> None:
     original = client.post(path(lease), json=payload(lease))
     response = client.post(path(lease), json=payload(lease, True))

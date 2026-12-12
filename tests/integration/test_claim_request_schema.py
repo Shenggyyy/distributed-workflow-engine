@@ -12,7 +12,7 @@ from alembic import command
 from sqlalchemy import Connection, Engine, event, func, inspect, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from tests.integration.migration_helpers import migration_config
+from tests.integration.migration_helpers import legacy_rows, migration_config
 from workflow_engine.domain.workflow import TaskDefinition, WorkflowDefinition
 from workflow_engine.repositories.claims import ClaimRepository
 from workflow_engine.repositories.runs import RunRepository
@@ -388,10 +388,7 @@ def test_populated_upgrade_downgrade_preserves_all_prior_data(
         command.upgrade(migration_config(connection, migration_schema), "0006")
         data = seed(connection)
         before = {
-            table.name: connection.execute(
-                select(table).order_by(*table.primary_key.columns)
-            ).all()
-            for table in tables
+            table.name: connection.execute(legacy_rows(table)).all() for table in tables
         }
     with transaction(engine, migration_schema) as connection:
         config = migration_config(connection, migration_schema)
@@ -423,12 +420,7 @@ def test_populated_upgrade_downgrade_preserves_all_prior_data(
             )
         }
         for table in tables:
-            assert (
-                connection.execute(
-                    select(table).order_by(*table.primary_key.columns)
-                ).all()
-                == before[table.name]
-            )
+            assert connection.execute(legacy_rows(table)).all() == before[table.name]
         command.upgrade(config, "head")
         command.check(config)
         assert (
@@ -438,9 +430,4 @@ def test_populated_upgrade_downgrade_preserves_all_prior_data(
             == 0
         )
         for table in tables:
-            assert (
-                connection.execute(
-                    select(table).order_by(*table.primary_key.columns)
-                ).all()
-                == before[table.name]
-            )
+            assert connection.execute(legacy_rows(table)).all() == before[table.name]

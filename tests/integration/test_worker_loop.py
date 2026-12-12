@@ -1,5 +1,6 @@
 """Spawned handler + HTTP protocol + PostgreSQL with lost committed responses."""
 
+import json
 import multiprocessing
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -140,14 +141,15 @@ def test_real_handler_with_lost_claim_and_completion(
         json={
             "name": "loop_" + uuid4().hex,
             "tasks": [
-                {"task_id": "A", "task_type": "demo.fail" if failed else "demo.echo"}
+                {"task_id": "A", "task_type": "demo.fail" if failed else "data.echo"}
             ],
         },
     )
     assert version.status_code == 201
+    payload = {"orders": "abc" * 2000}
     run = client.post(
         "/runs",
-        json={"workflow_version_id": version.json()["id"]},
+        json={"workflow_version_id": version.json()["id"], "input": payload},
         headers={"Idempotency-Key": uuid4().hex},
     )
     assert run.status_code == 201
@@ -185,6 +187,10 @@ def test_real_handler_with_lost_claim_and_completion(
         timer.join(timeout=1)
     assert lost == {"claims", "complete"}
     with http_engine.connect() as connection:
+        output = connection.scalar(select(attempt_completions.c.output_json))
+        assert (None if output is None else json.loads(output)) == (
+            None if failed else payload
+        )
         for table in (task_attempts, attempt_completions):
             assert connection.scalar(select(func.count()).select_from(table)) == 1
         for table in (task_runs, task_attempts):

@@ -21,7 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import DBAPIError
 
-from tests.integration.migration_helpers import migration_config
+from tests.integration.migration_helpers import legacy_rows, migration_config
 from tests.integration.test_completion_schema import seed, transaction
 from workflow_engine.demo.custom_definitions import normalize_custom
 from workflow_engine.domain.workflow import TaskDefinition, WorkflowDefinition
@@ -70,10 +70,7 @@ def custom_schema(engine: Engine, migration_schema: str) -> str:
 def rows(connection: Connection, tables: tuple[Table, ...]) -> dict[str, Any]:
     return {
         table.name: [
-            dict(row)
-            for row in connection.execute(
-                select(table).order_by(*table.primary_key.columns)
-            ).mappings()
+            dict(row) for row in connection.execute(legacy_rows(table)).mappings()
         ]
         for table in tables
     }
@@ -131,7 +128,7 @@ def test_upgrade_preserves_populated_0011_history_and_matches_metadata(
         config = migration_config(connection, migration_schema)
         command.upgrade(config, "head")
         command.check(config)
-        assert MigrationContext.configure(connection).get_current_heads() == ("0012",)
+        assert MigrationContext.configure(connection).get_current_heads() == ("0013",)
         assert rows(connection, HISTORY) == before
         assert (
             connection.scalar(select(func.count()).select_from(demo_custom_submissions))
@@ -340,7 +337,7 @@ def test_downgrade_refuses_any_custom_history_and_rolls_back(
         with transaction(engine, custom_schema) as connection:
             command.downgrade(migration_config(connection, custom_schema), "0011")
     with transaction(engine, custom_schema) as connection:
-        assert MigrationContext.configure(connection).get_current_heads() == ("0012",)
+        assert MigrationContext.configure(connection).get_current_heads() == ("0013",)
         assert rows(connection, preserved) == before
         command.check(migration_config(connection, custom_schema))
 

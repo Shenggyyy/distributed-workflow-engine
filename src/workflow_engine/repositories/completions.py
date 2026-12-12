@@ -11,6 +11,7 @@ from workflow_engine.domain.completion import (
     CompletionResult,
     accept_completion,
 )
+from workflow_engine.domain.payloads import canonical_json, payload_adapter
 from workflow_engine.domain.runtime import TaskEvent
 from workflow_engine.domain.timeout import require_before_timeout
 from workflow_engine.repositories._ownership import (
@@ -44,7 +45,11 @@ def _read_receipt(row: RowMapping, owned: LockedOwnership) -> CompletionReceipt:
             worker_session_id=row["worker_session_id"],
             lease_token=row["lease_token"],
             result=CompletionResult(
-                outcome=CompletionOutcome(row["outcome"]), error_code=row["error_code"]
+                output=payload_adapter.validate_json(row["output_json"])
+                if row["output_json"] is not None
+                else None,
+                outcome=CompletionOutcome(row["outcome"]),
+                error_code=row["error_code"],
             ),
         )
         receipt = CompletionReceipt(
@@ -169,6 +174,9 @@ class CompletionRepository:
                     lease_token=proposed.lease_token,
                     outcome=proposed.result.outcome.value,
                     error_code=proposed.result.error_code,
+                    output_json=None
+                    if proposed.result.output is None
+                    else canonical_json(proposed.result.output),
                     accepted_at=receipt.accepted_at,
                 )
                 .returning(attempt_completions)
@@ -180,6 +188,8 @@ class CompletionRepository:
             owned.run, owned.worker, task, receipt.attempt, owned.lease
         )
         confirmed = _read_receipt(stored, settled)
-        if confirmed != receipt:
+        if confirmed != receipt or not confirmed.completion.result.same_result(
+            proposed.result
+        ):
             raise StoredCompletionError("Stored completion receipt differs.")
         return confirmed
