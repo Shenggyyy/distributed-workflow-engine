@@ -23,6 +23,17 @@ def test_legacy_serialization_and_fixed_execution_defaults() -> None:
     assert WorkflowDefinition(name="demo", tasks=(task,)).schema_version == 1
 
 
+@pytest.mark.parametrize("sources", [("other",), ("parent", "parent"), ("../parent",)])
+def test_invalid_result_sources(sources: tuple[str, ...]) -> None:
+    with pytest.raises(ValidationError):
+        TaskDefinition(
+            task_id="child",
+            task_type="data.echo",
+            depends_on=("parent",),
+            result_from=sources,
+        )
+
+
 def test_policy_requires_explicit_schema_two_and_is_revalidated() -> None:
     policy = ExecutionPolicy(max_attempts=3)
     task = TaskDefinition(task_id="A", task_type="demo.echo", execution=policy)

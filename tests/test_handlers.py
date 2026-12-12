@@ -126,5 +126,15 @@ def test_execute_does_not_pretend_to_deduplicate(context: HandlerContext) -> Non
     assert calls == [context.idempotency_key, context.idempotency_key]
 
 
+def test_missing_declared_result_fails_before_invocation(
+    context: HandlerContext,
+) -> None:
+    missing = context.model_copy(update={"upstream": {"parent": None}})
+    assert (
+        builtin_registry().execute("data.echo", missing).error_code
+        == "missing_dependency_result"
+    )
+
+
 def test_builtin_failure(context: HandlerContext) -> None:
     assert builtin_registry().execute("demo.fail", context).error_code == "demo_failure"

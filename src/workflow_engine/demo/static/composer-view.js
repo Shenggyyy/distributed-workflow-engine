@@ -6,7 +6,7 @@ const token = value => typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_.:-]{0,
 const scenarios = ['parallel', 'distribution', 'recovery'];
 const issues = new Set(['json_invalid', 'duplicate_task_id', 'duplicate_dependency',
   'unknown_dependency', 'self_dependency', 'cycle_detected', 'demo_task_limit',
-  'demo_handler_not_allowed', 'demo_execution_policy', 'string_pattern_mismatch',
+  'demo_result_sources', 'demo_handler_not_allowed', 'demo_execution_policy', 'string_pattern_mismatch',
   'string_too_long', 'string_too_short', 'missing', 'extra_forbidden', 'too_short',
   'too_long', 'execution_requires_schema_v2', 'demo_body_too_large', 'demo_json_required',
   'demo_submission_conflict', 'database_unavailable', 'storage_error']);

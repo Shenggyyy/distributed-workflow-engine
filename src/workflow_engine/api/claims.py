@@ -25,6 +25,7 @@ from workflow_engine.repositories.claims import (
     ClaimRunInactiveError,
     ClaimRunNotFoundError,
 )
+from workflow_engine.repositories.results import upstream_results
 from workflow_engine.repositories.runs import RunRepository, StoredRuntimeError
 from workflow_engine.repositories.workers import (
     WorkerClockRegressionError,
@@ -70,6 +71,9 @@ class TaskClaimResponse(BaseModel):
     attempt: TaskAttempt
     lease: AttemptLease = Field(repr=False)
     definition: TaskDefinition = Field(repr=False)
+    upstream: dict[str, Payload | None] = Field(
+        default_factory=dict, repr=False, exclude_if=lambda v: not v
+    )
     run_input: Payload = Field(
         default_factory=dict, repr=False, exclude_if=lambda v: not v
     )
@@ -135,6 +139,9 @@ def claim_task(
                         attempt=value.attempt,
                         lease=value.lease,
                         definition=value.definition,
+                        upstream=upstream_results(
+                            connection, body.run_id, value.definition
+                        ),
                         run_input=RunRepository(connection).get_input(body.run_id),
                     ),
                 )

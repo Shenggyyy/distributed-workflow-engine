@@ -16,6 +16,7 @@ from workflow_engine.domain.payloads import Payload
 from workflow_engine.domain.runtime import RunStatus, TaskStatus
 from workflow_engine.domain.workflow import Identifier
 from workflow_engine.repositories.discovery import RunDiscoveryRepository
+from workflow_engine.repositories.results import PublishedResult, get_result
 from workflow_engine.repositories.runs import (
     IdempotencyConflictError,
     RunRepository,
@@ -176,6 +177,17 @@ def create_run(
         ) from None
     response.headers["Location"] = f"/runs/{result.run_id}"
     return result
+
+
+@router.get("/runs/{run_id}/results/{task_id}", summary="Read a committed task output")
+def read_result(run_id: UUID, task_id: UUID, engine: Database) -> PublishedResult:
+    with engine.begin() as connection:
+        result = get_result(connection, run_id, task_id)
+        if result is None:
+            raise APIError(
+                404, "result_not_found", "Task has no published result in this Run."
+            )
+        return result
 
 
 @router.get("/runs/{run_id}", response_model=RunResponse, summary="Read run metadata")

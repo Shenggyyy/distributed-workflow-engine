@@ -203,7 +203,7 @@ def test_python_outcome_is_strict(value: Any) -> None:
         {"outcome": "SUCCEEDED", "error_code": "unexpected"},
         {"outcome": "LOST"},
         {"outcome": "TIMED_OUT"},
-        {"outcome": "SUCCEEDED", "output": {"secret": "private"}},
+        {"outcome": "SUCCEEDED", "result_ref": "file:///private"},
         {"outcome": "FAILED", "error_code": "error", "retryable": True},
     ],
 )

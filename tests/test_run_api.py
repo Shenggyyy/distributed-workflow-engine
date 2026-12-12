@@ -36,6 +36,7 @@ def client() -> Iterator[TestClient]:
         {"workflow_version_id": None},
         {"workflow_version_id": 123},
         {"workflow_version_id": str(uuid4()), "input": "private-value"},
+        {"workflow_version_id": str(uuid4()), "input": {"x": "a" * 65529}},
         {"workflow_version_id": str(uuid4()), "status": "private-value"},
     ],
 )

@@ -36,6 +36,18 @@ class TaskDefinition(BaseModel):
     task_id: Identifier
     task_type: TaskType
     depends_on: tuple[Identifier, ...] = Field(default=(), max_length=MAX_TASKS)
+    result_from: tuple[Identifier, ...] = Field(
+        default=(), max_length=8, exclude_if=lambda v: not v
+    )
+
+    @model_validator(mode="after")
+    def validate_result_sources(self) -> Self:
+        if len(set(self.result_from)) != len(self.result_from) or not set(
+            self.result_from
+        ).issubset(self.depends_on):
+            raise ValueError("Result sources must be distinct direct dependencies.")
+        return self
+
     execution: ExecutionPolicy | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -81,6 +93,8 @@ class WorkflowDefinition(BaseModel):
 
     @model_validator(mode="after")
     def validate_graph(self) -> Self:
+        if self.schema_version == 1 and any(task.result_from for task in self.tasks):
+            raise ValueError("Result sources require workflow schema 2.")
         if self.schema_version == 1 and any(
             task.execution is not None for task in self.tasks
         ):

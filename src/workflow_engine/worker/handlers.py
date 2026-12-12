@@ -24,6 +24,9 @@ class HandlerContext(BaseModel):
         hide_input_in_errors=True,
     )
 
+    upstream: dict[str, Payload | None] = Field(
+        default_factory=dict, repr=False, max_length=8
+    )
     run_input: Payload = Field(default_factory=dict, repr=False)
     run_id: UUID
     workflow_version_id: UUID
@@ -83,6 +86,8 @@ class HandlerRegistry:
         """
         key = TypeAdapter(TaskType).validate_python(task_type)
         current = HandlerContext.model_validate(context)
+        if any(value is None for value in current.upstream.values()):
+            return _failure("missing_dependency_result")
         handler = self._handlers.get(key)
         if handler is None:
             return _failure("unknown_task_type")

@@ -118,6 +118,9 @@ class WorkerObservation(WireModel):
 
 
 class ClaimedTask(WireModel):
+    upstream: dict[str, Payload | None] = Field(
+        default_factory=dict, repr=False, max_length=8
+    )
     run_input: Payload = Field(default_factory=dict, repr=False)
     workflow_version_id: UUID
     task: TaskRun
@@ -130,6 +133,7 @@ class ClaimedTask(WireModel):
         if (
             self.attempt.task_id != self.task.id
             or self.lease.attempt_id != self.attempt.id
+            or set(self.upstream) != set(self.definition.result_from)
             or self.definition.task_id != self.task.task_key
             or self.attempt.status is not AttemptStatus.RUNNING
             or self.task.status is not TaskStatus.RUNNING

@@ -25,6 +25,7 @@ CUSTOM_HANDLERS: Mapping[str, int] = MappingProxyType(
 )
 
 _ERROR_MESSAGES = {
+    "demo_result_sources": "Timed demo tasks do not publish data results.",
     "demo_task_limit": "Custom demonstrations support at most 12 tasks.",
     "demo_handler_not_allowed": "Task type is not a permitted demonstration Handler.",
     "demo_execution_policy": (
@@ -49,6 +50,10 @@ def normalize_custom(value: WorkflowDefinition) -> WorkflowDefinition:
         raise CustomDefinitionError("demo_task_limit", ("tasks",))
     tasks: list[TaskDefinition] = []
     for index, task in enumerate(definition.tasks):
+        if task.result_from:
+            raise CustomDefinitionError(
+                "demo_result_sources", ("tasks", index, "result_from")
+            )
         if task.task_type not in CUSTOM_HANDLERS:
             raise CustomDefinitionError(
                 "demo_handler_not_allowed", ("tasks", index, "task_type")

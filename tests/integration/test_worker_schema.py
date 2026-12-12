@@ -454,6 +454,7 @@ def test_populated_upgrade_downgrade_preserves_existing_run_and_key(
             == receipt.run_id
         )
         assert connection.execute(select(task_runs.c.id)).scalar_one() == task_id
+        command.upgrade(config, "head")
         assert WorkflowRepository(connection).get_version(version.id) is not None
         assert (
             RunRepository(connection).create_idempotent(
@@ -461,7 +462,6 @@ def test_populated_upgrade_downgrade_preserves_existing_run_and_key(
             )
             == receipt
         )
-        command.upgrade(config, "head")
         command.check(config)
         assert (
             connection.execute(

@@ -28,7 +28,9 @@ def path() -> str:
         {"outcome": "FAILED", "error_code": "x" * 65},
         {"outcome": "FAILED", "error_code": "private code"},
         {"outcome": "SUCCEEDED", "error_code": "private-code"},
-        {"outcome": "SUCCEEDED", "output": {}},
+        {"outcome": "SUCCEEDED", "result_ref": "https://invalid.example/result"},
+        {"outcome": "SUCCEEDED", "output": {"x": "a" * 65529}},
+        {"outcome": "FAILED", "error_code": "failed", "output": {}},
     ],
 )
 def test_invalid_result(client: TestClient, result: object) -> None:
