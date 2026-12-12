@@ -6,14 +6,16 @@ Revision 0013 gives every existing Run the empty object as its immutable input.
 An omitted completion output represents a task with no data, including historical
 receipts. Inputs and outputs are JSON objects limited to 65,536 bytes and 32
 container levels. Identity uses compact UTF-8 JSON with sorted keys, ordered
-arrays and finite numbers (Python JSON number spelling). Invalid payloads return
+arrays and finite numbers (Python JSON number spelling). Object key order and
+whitespace between tokens do not affect identity. Array order, string values and
+scalar types do: `true`, `1` and `1.0` remain distinct. Null is permitted inside
+an object. An omitted or null output means there is no result to query. Invalid payloads return
 HTTP 422. Reusing a submission key with different input or version returns 409.
 Completion compares output content under the existing Attempt ownership protocol.
 State, output and receipt become visible at the same commit.
 
 The built-in `data.echo` handler returns its Run input. Existing workflows can
-keep using `demo.echo`. Next milestones add direct dependency delivery, result
-lookup, the orders DAG and recovery acceptance.
+keep using `demo.echo`.
 
 ## M2 · Committed dependency results
 
@@ -46,14 +48,17 @@ The eight synthetic records yield four valid orders totaling 4,000 cents:
 EAST and WEST each contribute two orders and 2,000 cents. Two invalid amounts,
 one missing field and one duplicate account for the other four records.
 Sales and quality independently consume normalization; the final report consumes both.
+The sample's final content SHA-256 is
+`b5b20c7c6474fff3202eb1cd41395e5d576d4c716b3ef9591157e3264fd7c2dd`.
+Independent Runs have different Task and Attempt UUIDs.
 
 Start from the repository root with Docker Compose and Python 3.13:
 
 ```console
 python scripts/init_dev_secrets.py
-docker compose up -d --build --wait postgres api
-docker compose exec -T api alembic upgrade head
-docker compose --profile workers --profile scheduler up -d --scale worker=2 worker scheduler
+docker compose -p dwe-orders up -d --build --wait postgres api
+docker compose -p dwe-orders exec -T api alembic upgrade head
+docker compose -p dwe-orders up -d --scale worker=2 worker scheduler
 python examples/orders.py
 ```
 
@@ -61,5 +66,33 @@ The client prints the version, submission key, Run UUID, bilingual report page
 and JSON result URL. Supply `--csv FILE` for another input. Reuse the printed
 `--version UUID --key KEY` to replay the same submission. Use `--run UUID`
 to read it later. Open `/orders/{run_id}?lang=en` or `?lang=zh` for input,
-per-task status and the published report. `docker compose stop` stops this stack
-and retains the database volume. Next verification covers crash recovery.
+per-task status and the published report. `docker compose -p dwe-orders stop` stops this stack
+and retains the database volume.
+
+## M4 · Failure and recovery
+
+To reproduce the controlled crash, start the Compose database and use a disposable
+test database settings file as described in [testing](testing.md). From the clone:
+
+```console
+uv run --locked pytest tests/integration/test_orders.py --database-env-file .env.database-test -v
+```
+
+The crash case completes normalization and sales first. A real one-slot Worker
+executes quality, then a test-only transport pauses before sending its completion.
+The test terminates that Worker by its own process handle. A replacement and
+the Scheduler recover the expired lease, retry the same Task and publish quality
+and the final report. The assertions compare the original sales receipt, both
+quality Attempt IDs, the stale completion response and the joined output.
+A separate malformed-header case exhausts its retry budget and checks all three
+descendants are SKIPPED with no result. Only the test transport injects a wait.
+
+Execution is at least once with a finite Attempt budget. A retry starts the
+handler again. The Task UUID remains stable for destination-side deduplication.
+Results stay in PostgreSQL across process restarts. Run and Task UUIDs scope
+lookups in a trusted deployment; the API has no tenant authorization layer.
+
+A future repository-indexing or batch-evaluation handler can register a trusted
+task type, read a batch from `run_input` and return a small summary. If it writes
+to an external service, that service must honor the stable Task idempotency key.
+This release ships the independent CSV workflow.

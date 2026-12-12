@@ -32,10 +32,10 @@ Repeated requests return that original identity even after execution status
 changes. This is not a replay of a mutable Run/Task snapshot or a byte-for-byte
 HTTP response cache; HTTP response semantics are a later subtask.
 
-The current input can be compared using its version UUID directly. No hash of
-serialized JSON is needed. Adding execution inputs, options or other
-creation-affecting fields requires extending the persisted request identity
-before accepting them through the idempotent path.
+Revision 0013 compares the pinned version UUID and the immutable Run input's
+canonical JSON. The original receipt also replays when an omitted input is sent
+explicitly as `{}`. Changing a value or version returns a conflict.
+[Canonical input and output rules](task-data.md).
 
 ## Schema in revision 0004
 
@@ -93,8 +93,8 @@ configured recovery guarantees.
 3. If the insert wins, load and validate the version, then initialize that exact
    candidate Run and all tasks. The caller commits the binding and run together.
 4. If it loses, read the binding in a **separate statement**. Compare the persisted
-   version UUID: matching input returns the original receipt; different input
-   raises a key-conflict error without creating another run.
+   version UUID and immutable input. A match returns the original receipt.
+   A mismatch raises a key-conflict error.
 5. Send success only after commit. Do not silently generate a different key or
    automatically replay arbitrary database failures.
 
@@ -187,14 +187,14 @@ this implementation does not coordinate arbitrary cross-key batches.
 | --- | --- |
 | Invalid key or non-UUID version argument | Reject before reservation; no runtime writes. |
 | New key with missing/invalid stored version | Raise WorkflowVersionNotFoundError/StoredDefinitionError; outer rollback removes the reservation. |
-| Existing key with the same version | Return the original receipt without reinitializing or changing runtime state. |
-| Existing key with another version, even a nonexistent version | Raise IdempotencyConflictError; the existing binding takes precedence over new-version lookup. |
+| Existing key with the same version and input | Return the original receipt without reinitializing or changing runtime state. |
+| Existing key with changed input or another version, including a nonexistent version | Raise IdempotencyConflictError; the existing binding takes precedence over new-version lookup. |
 | Caller or initialization fails before COMMIT | Roll back binding, run and tasks together; the key can be retried. |
 | Deferred constraint fails at COMMIT | The provisional receipt is not durable; all writes roll back. |
 | Competing owner commits | Waiting request reads its binding and replays or reports conflict. |
 | Competing owner rolls back | Waiting request can reserve the key and create its own run. |
 | Lock/statement timeout or other database failure | Propagate the error; roll back and let the caller decide when to retry. |
-| COMMIT outcome is uncertain to the caller | After reconnecting, retry the same key and version to resolve the retained binding. |
+| COMMIT outcome is uncertain to the caller | After reconnecting, retry the same key, version and input to resolve the retained binding. |
 
 Replay intentionally does not revalidate a historical DAG or read current
 execution status. The committed binding and foreign key preserve its identity.

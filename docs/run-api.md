@@ -1,7 +1,7 @@
 # Run creation and query HTTP API
 
 M1.9b exposes the existing keyed creation protocol and Run queries. It requires
-schema revision `0004` or later. See [migrations](migrations.md) for the current head.
+the current schema, including data revision `0013`. See [migrations](migrations.md) for the current head.
 The HTTP milestone introduced no migration. OpenAPI at
 `/openapi.json` and Swagger UI at `/docs` describe these routes.
 
@@ -10,11 +10,14 @@ The HTTP milestone introduced no migration. OpenAPI at
 | POST /runs | 201 + receipt + Location | Create a version-pinned run or replay its original receipt. |
 | GET /runs/{run_id} | 200 + run metadata | Read the currently persisted run status. |
 | GET /runs/{run_id}/tasks | 200 + run and tasks | Read both from one SQL statement snapshot. |
+| GET /runs/{run_id}/results/{task_id} | 200 + published output | Return the producing Attempt, SHA-256 and stable result_ref. |
+
+[Payload limits, canonicalization and dependency access](task-data.md).
 
 ## Creation and replay
 
 Send `Content-Type: application/json`, exactly one `Idempotency-Key` header,
-and a body with one field:
+and a body containing the version UUID and optional JSON object `input`.
 
 ```json
 {"workflow_version_id":"1e81ec81-a01f-4212-a7f5-0e4713d7dd61"}
@@ -31,10 +34,10 @@ are case-insensitive; key values are case-sensitive.
 
 Keys share the current single-tenant Run-creation namespace. They do not expire.
 Choose a fresh key for each intended new run; persist and reuse that key with the
-same version when retrying. Workflow publication via `POST /workflows` remains
+same version and input when retrying. Workflow publication via `POST /workflows` remains
 unkeyed and rejects this header with 400.
 
-Successful first creation and same-key/version replay both return:
+Successful first creation and same-key/version/input replay both return:
 
 ```http
 HTTP/1.1 201 Created
@@ -47,7 +50,7 @@ Content-Type: application/json
 The example UUIDs are illustrative. The replay deliberately reproduces the
 original creation result, including 201 and Location; it does not create another
 run. The receipt contains no mutable execution state or timestamp. Query the
-resource to inspect its persisted status. Reusing a key with a different version
+resource to inspect its persisted status. Reusing a key with a different input or version
 returns 409, including when that other version does not exist.
 
 The API validates the receipt inside the transaction, exits the transaction

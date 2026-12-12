@@ -79,8 +79,9 @@ cooperation. See [failure cases](failure-scenarios.md) and
 
 ## Explicit MVP limits
 
-- Static DAGs: at most 1000 Tasks and 10000 dependency edges; no runtime expansion,
-  input/output payload propagation or arbitrary uploaded code.
+- Static DAGs: at most 1000 Tasks and 10000 dependency edges; no runtime expansion
+  or arbitrary uploaded code. Schema 2 tasks can consume up to eight declared
+  direct parents’ committed [JSON results](task-data.md).
 - Trusted deployment only: no API authentication, tenant isolation or handler
   security sandbox. Credentials and service access need operator controls.
 - Bounded local slots/pools/request identities provide local backpressure;

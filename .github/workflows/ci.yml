@@ -131,6 +131,12 @@ jobs:
       - name: Exercise workflow publication over real HTTP
         run: uv run --locked python scripts/check_workflow_api.py
 
+      - name: Process synthetic orders with container Workers
+        run: |
+          docker compose --profile workers --profile scheduler up -d --scale worker=2 worker scheduler
+          uv run --locked python examples/orders.py
+          docker compose stop worker scheduler
+
       - name: Automatically discover work in a disposable queue
         run: |
           uv run --locked python scripts/check_worker_execution.py --automatic

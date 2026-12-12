@@ -18,7 +18,8 @@ are at `/docs`. No handler is executed by this endpoint.
 The UUID above illustrates shape only; use the original claim's token in memory.
 For failure, use `{"outcome":"FAILED","error_code":"handler_failed"}`. A failure
 requires the existing 1–64 character Identifier-format error code; success forbids
-a non-null code. Outcome is case-sensitive. LOST/TIMED_OUT, result payloads, client
+a non-null code. Success can carry a bounded [output object](task-data.md).
+Outcome is case-sensitive. LOST/TIMED_OUT, external references, client
 timestamps, retry decisions and extra fields are rejected. Path IDs and token must
 parse as UUIDs. The token belongs in JSON, never the URL or a command-line argument.
 
@@ -30,7 +31,7 @@ return **200**, with exactly these fields:
 | --- | --- |
 | attempt | Original terminal TaskAttempt snapshot. |
 | worker_session_id | Original reporting Worker session UUID. |
-| result | Accepted outcome and error_code (null for success). |
+| result | Accepted outcome, error_code (null for success), and optional output. |
 | accepted_at | Original locked database observation in UTC. |
 
 There is no token, live Task/Run snapshot or replay-time timestamp in the response.

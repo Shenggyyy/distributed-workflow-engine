@@ -27,6 +27,15 @@ Core completion has its own [review](docs/mvp-review.md).
 This is a trusted-deployment first version;
 no production SLA, multi-machine validation or throughput claim is implied.
 
+## CSV orders
+
+Submit synthetic CSV as immutable Run input. Four handlers clean records, aggregate
+regional sales in integer cents, count quality issues and join the two branches
+into a durable report. The sample produces four valid orders totaling USD 40.00.
+Each output links to its Task, producing Attempt and content hash. The browser
+view displays the input, task states and report in English or Chinese.
+[Run the orders example and fault test](docs/task-data.md).
+
 ## Architecture
 
 ```mermaid
@@ -183,7 +192,7 @@ container/crash scenarios. Actual demo/browser acceptance is a separate check.
 
 Single PostgreSQL authority; control writes serialize within a Run. Polling adds
 latency and does not guarantee FIFO/fairness. No authentication, tenant isolation,
-untrusted-code sandbox, automatic artifact transfer or autoscaling. History is
+untrusted-code sandbox, external artifact storage or autoscaling. History is
 retained without a production archival policy. The demo validates **one machine
 with multiple Linux containers**, not multi-machine clocks, HA or exactly-once effects.
 

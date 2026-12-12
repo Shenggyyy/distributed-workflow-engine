@@ -39,6 +39,7 @@ from workflow_engine.repositories.completions import (
     CompletionRepository,
     StoredCompletionError,
 )
+from workflow_engine.repositories.results import get_result
 from workflow_engine.repositories.runs import RunRepository
 from workflow_engine.repositories.workers import WorkerRepository
 from workflow_engine.repositories.workflows import (
@@ -107,7 +108,9 @@ def claimed(engine: Engine, completion_schema: str) -> TaskClaim:
         return claim
 
 
-def report(claimed: TaskClaim, *, failed: bool = False) -> AttemptCompletion:
+def report(
+    claimed: TaskClaim, *, failed: bool = False, batch: int = 1
+) -> AttemptCompletion:
     return AttemptCompletion(
         attempt_id=claimed.attempt.id,
         worker_session_id=claimed.lease.worker_session_id,
@@ -115,6 +118,7 @@ def report(claimed: TaskClaim, *, failed: bool = False) -> AttemptCompletion:
         result=CompletionResult(
             outcome=CompletionOutcome.FAILED if failed else CompletionOutcome.SUCCEEDED,
             error_code="handler_failed" if failed else None,
+            output=None if failed else {"batch": batch},
         ),
     )
 
@@ -141,6 +145,7 @@ def test_commit_visibility_capacity_and_replay(
     with transaction(engine, completion_schema) as connection:
         receipt = CompletionRepository(connection).complete(submitted)
         with transaction(engine, completion_schema) as observer:
+            assert get_result(observer, claimed.task.run_id, claimed.task.id) is None
             assert (
                 observer.execute(
                     select(func.count()).select_from(attempt_completions)
@@ -159,6 +164,10 @@ def test_commit_visibility_capacity_and_replay(
             )
     with transaction(engine, completion_schema) as connection:
         assert ReplayOnly(connection).complete(submitted) == receipt
+        published = get_result(connection, claimed.task.run_id, claimed.task.id)
+        assert (
+            None if published is None else published.output
+        ) == submitted.result.output
         assert (
             connection.execute(select(task_attempts.c.status)).scalar_one()
             == submitted.result.outcome.value
@@ -376,26 +385,30 @@ def test_conflicting_result(
         assert ReplayOnly(connection).complete(report(claimed, failed=True)) == original
 
 
-@pytest.mark.parametrize("conflicting", [False, True])
+@pytest.mark.parametrize("difference", ["none", "outcome", "output"])
 def test_concurrent_completions(
-    engine: Engine, completion_schema: str, claimed: TaskClaim, conflicting: bool
+    engine: Engine, completion_schema: str, claimed: TaskClaim, difference: str
 ) -> None:
     barrier = Barrier(2, timeout=10)
 
-    def submit(failed: bool) -> CompletionReceipt | None:
+    def submit(contender: bool) -> CompletionReceipt | None:
         barrier.wait()
         try:
             with transaction(engine, completion_schema) as connection:
                 return CompletionRepository(connection).complete(
-                    report(claimed, failed=failed)
+                    report(
+                        claimed,
+                        failed=contender and difference == "outcome",
+                        batch=2 if contender and difference == "output" else 1,
+                    )
                 )
         except CompletionConflictError:
             return None
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        pending = [executor.submit(submit, failed) for failed in (False, conflicting)]
+        pending = [executor.submit(submit, contender) for contender in (False, True)]
         results = [f.result(timeout=20) for f in pending]
-    if conflicting:
+    if difference != "none":
         assert sum(r is None for r in results) == 1
     else:
         assert results[0] is not None and results[0] == results[1]
@@ -516,7 +529,9 @@ def test_corrupt_receipt_is_not_replayed(
                 "DROP CONSTRAINT fk_attempt_completions_attempt_outcome"
             )
             connection.execute(
-                attempt_completions.update().values(outcome="FAILED", error_code="bad")
+                attempt_completions.update().values(
+                    outcome="FAILED", error_code="bad", output_json=None
+                )
             )
     with pytest.raises(StoredCompletionError) as error:
         with transaction(engine, completion_schema) as connection:

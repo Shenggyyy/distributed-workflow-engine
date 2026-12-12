@@ -17,9 +17,11 @@ effect in the destination system. Supplying a key alone does not deduplicate wor
 two calls to the registry can execute the same handler twice. External effects are
 not rolled back when a result report fails or a lease expires.
 
-The builtins are `demo.echo` (successful no-op) and `demo.fail` (deterministic
-`demo_failure`). Schema v1 has no input/output payload or data passing between DAG
-nodes. Unknown keys produce `unknown_task_type`, unexpected Exceptions produce
+The stock Worker includes `demo.echo` (successful no-op), `demo.fail`,
+`data.echo` and the four `orders.*` handlers. Handlers receive `context.run_input`
+and schema 2 can select direct results with `result_from`. A successful
+`CompletionResult` may include a bounded `output`. [Data contract](task-data.md).
+Unknown keys produce `unknown_task_type`, unexpected Exceptions produce
 `handler_exception`, and invalid returned results produce `invalid_handler_result`.
 Exception messages are neither logged nor sent as completion errors. Process-level
 interrupts escape instead of being mislabeled as business completion.

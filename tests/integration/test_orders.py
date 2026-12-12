@@ -1,25 +1,30 @@
 """Order processing over loopback HTTP, real child processes and PostgreSQL."""
 
 import json
+import multiprocessing
 import socket
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from multiprocessing.connection import Connection
+from pathlib import Path
 from threading import Event, Thread, Timer
+from urllib.error import HTTPError
 from urllib.request import ProxyHandler, build_opener
 from uuid import UUID, uuid4
 
 import pytest
 import uvicorn
 from examples.orders import HERE, request
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 
 from tests.integration.test_lease_http import http_engine as http_engine
 from workflow_engine.api.app import create_app
 from workflow_engine.config import Settings
 from workflow_engine.domain.worker import WorkerSession
 from workflow_engine.scheduler.service import SchedulerService
+from workflow_engine.schema import task_attempts
 from workflow_engine.worker.handlers import builtin_registry
 from workflow_engine.worker.loop import WorkerLoop
 from workflow_engine.worker.transport import HTTPSender, WorkerTransport
@@ -113,3 +118,99 @@ def test_order_run(base: str, http_engine: Engine, extra: bool) -> None:
             html = response.read().decode("utf8")
         assert title in html and ("USD 41.25" if extra else "USD 40.00") in html
         assert "<west>" not in html
+
+
+def hold_completion(base: str, run_id: UUID, captured: Connection) -> None:
+    """Fault injection only. Pause after the child exits, before sending completion."""
+    sender = HTTPSender(base)
+
+    def send(method: str, path: str, body: bytes) -> tuple[int, bytes]:
+        if path.endswith("/complete"):
+            captured.send((path, body))
+            Event().wait(30)
+            raise RuntimeError("Fault injection timed out.")
+        return sender(method, path, body)
+
+    session = WorkerSession(id=uuid4(), worker_name="interrupted", max_concurrency=1)
+    WorkerLoop(WorkerTransport(session, send), builtin_registry(), run_id).run(
+        Event(), max_tasks=1
+    )
+
+
+def test_order_worker_crash_retains_sibling_result(
+    base: str, http_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2]))
+    run_id = submit(base, (HERE / "synthetic-orders.csv").read_text(encoding="utf8"))
+    root = f"/runs/{run_id}"
+    spawn = multiprocessing.get_context("spawn")
+    with scheduling(http_engine, run_id) as stop:
+        assert worker(base, run_id, slots=1).run(stop, max_tasks=2) == 2
+        tasks = {
+            t["task_key"]: t["id"] for t in request(base, root + "/tasks")["tasks"]
+        }
+        sibling_url = f"{root}/results/{tasks['aggregate_sales']}"
+        sibling = request(base, sibling_url)
+        receiver, sender = spawn.Pipe(duplex=False)
+        crashed = spawn.Process(target=hold_completion, args=(base, run_id, sender))
+        try:
+            crashed.start()
+            sender.close()
+            assert receiver.poll(15)
+            path, body = receiver.recv()
+            assert json.loads(body)["result"]["output"]["valid"] == 4
+            crashed.terminate()
+            crashed.join(5)
+            assert not crashed.is_alive()
+        finally:
+            if crashed.is_alive():
+                crashed.kill()
+                crashed.join(5)
+            crashed.close()
+            receiver.close()
+            sender.close()
+        quality_url = f"{root}/results/{tasks['quality_report']}"
+        with pytest.raises(HTTPError) as absent:
+            request(base, quality_url)
+        assert absent.value.code == 404
+        assert worker(base, run_id).run(stop) == 2
+    assert request(base, root)["status"] == "SUCCEEDED"
+    accepted = request(base, quality_url)
+    with http_engine.connect() as connection:
+        attempts = connection.execute(
+            select(task_attempts.c.id, task_attempts.c.status)
+            .where(task_attempts.c.task_id == UUID(tasks["quality_report"]))
+            .order_by(task_attempts.c.attempt_number)
+        ).all()
+    assert [a.status for a in attempts] == ["LOST", "SUCCEEDED"]
+    assert str(attempts[0].id) in path and str(attempts[1].id) == accepted["attempt_id"]
+    stale = json.loads(body)
+    stale["result"]["output"] = {"forged": True}
+    status, response = HTTPSender(base)("POST", path, json.dumps(stale).encode())
+    assert (
+        status == 409 and json.loads(response)["error"]["code"] == "completion_inactive"
+    )
+    assert request(base, sibling_url) == sibling
+    assert request(base, quality_url) == accepted
+    assert request(base, f"{root}/results/{tasks['build_report']}")["output"] == {
+        "sales": sibling["output"],
+        "quality": accepted["output"],
+    }
+
+
+def test_invalid_order_file_skips_all_descendants(
+    base: str, http_engine: Engine
+) -> None:
+    run_id = submit(base, "unexpected,header\nA,B\n")
+    with scheduling(http_engine, run_id) as stop:
+        assert worker(base, run_id).run(stop) == 2
+    root = f"/runs/{run_id}"
+    snapshot = request(base, root + "/tasks")
+    assert snapshot["run"]["status"] == "FAILED"
+    for task in snapshot["tasks"]:
+        assert task["status"] == (
+            "FAILED" if task["task_key"] == "normalize_orders" else "SKIPPED"
+        )
+        with pytest.raises(HTTPError) as absent:
+            request(base, f"{root}/results/{task['id']}")
+        assert absent.value.code == 404

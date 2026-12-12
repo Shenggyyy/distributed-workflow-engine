@@ -302,12 +302,12 @@ def test_database_failure_rolls_back_and_allows_retry(
         assert_initialization(connection, successful)
 
 
-@pytest.mark.parametrize("different_versions", [False, True])
+@pytest.mark.parametrize("difference", ["none", "version", "input"])
 def test_four_concurrent_requests_commit_one_run(
     engine: Engine,
     keyed_schema: str,
     versions: tuple[UUID, UUID],
-    different_versions: bool,
+    difference: str,
 ) -> None:
     barrier = Barrier(4, timeout=10)
 
@@ -317,7 +317,8 @@ def test_four_concurrent_requests_commit_one_run(
                 repository = RunRepository(connection)
                 barrier.wait()
                 return repository.create_idempotent(
-                    versions[index % 2] if different_versions else versions[0],
+                    versions[index % 2] if difference == "version" else versions[0],
+                    run_input={"batch": index % 2 if difference == "input" else 0},
                     idempotency_key="shared",
                 )
         except IdempotencyConflictError:
@@ -327,7 +328,7 @@ def test_four_concurrent_requests_commit_one_run(
         futures = [executor.submit(create, index) for index in range(4)]
         results = [future.result(timeout=20) for future in futures]
     receipts = [result for result in results if result is not None]
-    assert len(receipts) == (2 if different_versions else 4)
+    assert len(receipts) == (4 if difference == "none" else 2)
     assert len(set(receipts)) == 1
     with transaction(engine, keyed_schema) as connection:
         assert_counts(connection, 1)

@@ -36,10 +36,9 @@ acceptance and replay explicitly revalidate their inputs.
 An error code uses the existing Identifier contract: 1–64 characters, starting with
 an ASCII letter, followed by letters, digits, underscores or hyphens. Equality is
 case-sensitive. Success with an omitted code and success with explicit null are the
-same normalized result. Different failure codes are different results. There is no
-hash-only comparison, free-text traceback, retryable flag, output payload or artifact
-reference. Task input/output transport needs its own size, serialization and
-retention design before it becomes part of duplicate-result equality.
+same normalized result. Different failure codes are different results. Since revision 0013, successful
+completion can include a bounded JSON object. Replay compares its full canonical
+content. [Task data protocol](task-data.md).
 
 The **Attempt ID is the completion deduplication key**. A single Attempt cannot have
 two legitimate completions, so another request UUID or Idempotency-Key adds no useful

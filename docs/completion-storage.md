@@ -26,7 +26,7 @@ There are no server defaults, generated request IDs, replacement rows or TTLs.
 The error-code check explicitly tests IS NOT NULL for failure because a SQL CHECK
 also accepts an unknown/null expression. UUID text spellings normalize to the same
 PostgreSQL UUID. Timestamp offsets normalize to the same instant. The C collation
-keeps outcome and error-code comparisons case-sensitive. No output payload is stored.
+keeps outcome and error-code comparisons case-sensitive. Revision 0013 adds nullable canonical output text to the same immutable receipt.
 
 The receipt retains an Attempt reference rather than copying task_id and
 attempt_number. Existing immutable Attempt identity and terminal-state guards,

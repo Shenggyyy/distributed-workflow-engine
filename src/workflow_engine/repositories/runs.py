@@ -25,6 +25,13 @@ from workflow_engine.repositories.workflows import (
 )
 from workflow_engine.schema import run_creation_requests, task_runs, workflow_runs
 
+_RUN_METADATA = (
+    workflow_runs.c.id,
+    workflow_runs.c.workflow_version_id,
+    workflow_runs.c.status,
+    workflow_runs.c.created_at,
+)
+
 
 class WorkflowVersionNotFoundError(LookupError):
     """The requested immutable version is not visible to this transaction."""
@@ -200,7 +207,7 @@ class RunRepository:
         self._require_read_id(run_id)
         row = (
             self._connection.execute(
-                select(workflow_runs).where(workflow_runs.c.id == run_id)
+                select(*_RUN_METADATA).where(workflow_runs.c.id == run_id)
             )
             .mappings()
             .one_or_none()
@@ -213,7 +220,7 @@ class RunRepository:
         rows = (
             self._connection.execute(
                 select(
-                    workflow_runs,
+                    *_RUN_METADATA,
                     task_runs.c.id.label("task_id"),
                     task_runs.c.run_id.label("task_run_id"),
                     task_runs.c.task_key,

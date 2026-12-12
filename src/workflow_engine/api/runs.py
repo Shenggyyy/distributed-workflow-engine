@@ -47,7 +47,7 @@ async def get_idempotency_key(
             min_length=1,
             max_length=128,
             pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-            description="One case-sensitive key; reuse it with the same version.",
+            description="Case-sensitive key for this workflow version and input.",
         ),
         BeforeValidator(validate_idempotency_key),
     ],
@@ -135,7 +135,7 @@ def discover_runs(
     responses={
         409: {
             "model": ErrorResponse,
-            "description": "Key is bound to another version.",
+            "description": "Key is bound to another version or input.",
         },
         201: {
             "description": "Committed creation receipt, also returned on replay.",
@@ -150,8 +150,8 @@ def discover_runs(
     summary="Create or replay a workflow run",
     description=(
         "Requires one Idempotency-Key and a concrete workflow version UUID. "
-        "First creation and same-key/version replay return the same receipt and 201. "
-        "Success is sent only after commit. A different version with the same key "
+        "Creation and matching key/version/input replay return the same 201 receipt. "
+        "Success is sent only after commit. A different version or input with that key "
         "returns 409. The receipt does not contain current execution status. "
         "No task execution or automatic database retry."
     ),
